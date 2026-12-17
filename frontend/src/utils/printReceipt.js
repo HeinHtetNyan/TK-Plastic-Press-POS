@@ -10,7 +10,7 @@ const FONT = "'Noto Sans Myanmar','Padauk','Myanmar Text',Roboto,Arial,sans-seri
 
 // Positions measured on the template (pixels).
 const POS = {
-  voucherNo: { right: 1655, y: 175 }, // free corner of the grey header (the artwork has no number field)
+  voucherNo: { right: 1655, y: 135 }, // free corner of the grey header (the artwork has no number field); y 175 -> 135 so it clears the right-hand "TK" badge
   name: { x: 240, y: 784, maxW: 880 },
   date: { x: 1306, y: 784, maxW: 360 },
   rows: { top: 933, h: 89, count: 13 },
@@ -21,7 +21,7 @@ const POS = {
     { x: 1196, w: 476, align: 'right' }, // သင့်ငွေ (amount)
   ],
   boxes: { right: 1648, ys: [2166, 2268, 2370] }, // စုစုပေါင်း / ပေးငွေ / ကျန်ငွေ baselines
-  prev: { x: 80, y: 2132, maxW: 800 },
+  prev: { x: 80, y: 2124, maxW: 800 },
 };
 
 const T = {
@@ -112,7 +112,7 @@ function drawPage(ctx, tpl, voucher, customerName, rows, isLast) {
     });
     const prev = Number(voucher.previous_balance) || 0;
     if (prev !== 0) {
-      text(ctx, `${T.previous}: ${money(prev)}  |  ${T.overall}: ${money(voucher.remaining_balance)}`, POS.prev.x, POS.prev.y, { size: 34, bold: true, maxW: POS.prev.maxW, min: 24 });
+      text(ctx, `${T.previous}: ${money(prev)}  |  ${T.overall}: ${money(voucher.remaining_balance)}`, POS.prev.x, POS.prev.y, { size: 28, bold: true, maxW: POS.prev.maxW, min: 24 });
     }
   }
 }
