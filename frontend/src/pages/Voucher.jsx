@@ -578,6 +578,7 @@ const Voucher = () => {
                     className={`${inp} !h-14 text-2xl font-semibold`}
                     placeholder="0"
                     value={paidAmount}
+                    readOnly={splitMode}
                     onKeyDown={(e) => e.key === '-' && e.preventDefault()}
                     onChange={(e) => setPaidAmount(e.target.value)}
                   />
@@ -589,11 +590,12 @@ const Voucher = () => {
                   </span>
                 </div>
 
-                {parseFloat(paidAmount) > 0 && (
+                {(
                   <div className="px-5 py-4 space-y-2 border-t border-line">
                     <label className={lab}>{t('payment_method')}</label>
                     <SplitPicker
                       total={paidAmount}
+                      onTotal={setPaidAmount}
                       split={splitMode}
                       onSplitChange={setSplitMode}
                       parts={parts}

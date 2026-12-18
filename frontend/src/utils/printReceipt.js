@@ -21,21 +21,28 @@ const POS = {
     { x: 1196, w: 476, align: 'right' }, // သင့်ငွေ (amount)
   ],
   boxes: { right: 1648, ys: [2166, 2268, 2370] }, // စုစုပေါင်း / ပေးငွေ / ကျန်ငွေ baselines
-  prev: { x: 80, y: 2124, maxW: 800 },
 };
 
 const T = {
   discount: 'လျှော့ငွေ',
   extra: 'ထပ်ဆောင်းစရိတ်',
   previous: 'ယခင်ကျန်ငွေ',
-  overall: 'အလုံးစုံကျန်ငွေ',
+  payment: 'ငွေပေးချေမှု',
+  thisVoucher: 'ဤဘောက်ချာ',
+  paid: 'ပေးငွေ',
+  left: 'ကျန်ငွေ',
 };
+// How the customer paid, as written on paper (cash and bank in Burmese, KBZPAY as the shop writes it).
+const METHOD_WORD = { CASH: 'ငွေသား', KBZPAY: 'KBZPAY', BANK_TRANSFER: 'ဘဏ်လွှဲ' };
+const methodWord = (m) => METHOD_WORD[m] || String(m || '');
 
-const money = (n) => Math.round(Number(n) || 0).toLocaleString('en-US');
+// Whole kyat when it is whole, otherwise up to 2 decimals (the history sheet shows 5,135,494.8, so the paper does too).
+const money = (n) => (Math.round((Number(n) || 0) * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const lbfmt = (n) => (Number(n) || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
 
 // Rows like the paper book: each item = one line for the plastic and one line for the
 // print colour (when it has a price or a name); extra charge and discount as lines.
+// Direct payments are NOT table rows; they are written beside the ပေးငွေ box (see paymentPieces).
 export function receiptRows(voucher) {
   const rows = [];
   (voucher.items || []).forEach((it) => {
@@ -53,6 +60,20 @@ export function receiptRows(voucher) {
   if (extra > 0) rows.push({ d: voucher.extra_charge_note || T.extra, w: '', r: '', a: money(extra) });
   if (disc > 0) rows.push({ d: T.discount, w: '', r: '', a: '-' + money(disc) });
   return rows;
+}
+
+// Pieces written left of the ပေးငွေ box, one list per payment: date, then how the customer paid with the
+// amount of each method (a split lists every method), then any discount.
+function paymentPieces(payments) {
+  return (payments || []).map((p) => {
+    const sp = p.payment_splits && p.payment_splits.length > 1
+      ? p.payment_splits
+      : [{ method: p.payment_method, amount: p.amount_paid }];
+    const pieces = sp.map((x) => `${methodWord(x.method)} ${money(x.amount)}`);
+    const pd = Number(p.discount_amount) || 0;
+    if (pd > 0) pieces.push(`${T.discount} ${money(pd)}`);
+    return { head: payments.length > 1 ? String(p.payment_date || '') : `${T.payment}  ${p.payment_date || ''}`, pieces, one: payments.length > 1 };
+  });
 }
 
 let templatePromise = null;
@@ -81,7 +102,7 @@ function text(ctx, str, x, y, { size = 44, bold = false, align = 'left', maxW = 
   ctx.fillText(s, x, y);
 }
 
-function drawPage(ctx, tpl, voucher, customerName, rows, isLast) {
+function drawPage(ctx, tpl, voucher, customerName, rows, isLast, payments = []) {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, W, H);
   ctx.drawImage(tpl, 0, 0, W, H);
@@ -106,19 +127,51 @@ function drawPage(ctx, tpl, voucher, customerName, rows, isLast) {
     const extra = Number(voucher.extra_charge_amount) || 0;
     const disc = Number(voucher.discount_amount) || 0;
     const total = (Number(voucher.items_total) || 0) + extra - disc;
-    const paid = Number(voucher.paid_amount) || 0;
-    [total, paid, total - paid].forEach((v, i) => {
+    const later = (payments || []).reduce((a, p) => a + (Number(p.amount_paid) || 0) + (Number(p.discount_amount) || 0), 0);
+    const paid = (Number(voucher.paid_amount) || 0) + later;
+    const prev = Number(voucher.previous_balance) || 0;
+    // With an older balance the ကျန်ငွေ box is what the customer owes in all (previous + this voucher - paid),
+    // and the line under the table shows how it adds up.
+    const left = prev !== 0 ? prev + total - paid : total - paid;
+    [total, paid, left].forEach((v, i) => {
       text(ctx, money(v), POS.boxes.right, POS.boxes.ys[i], { size: 60, bold: true, align: 'right', maxW: 440 });
     });
-    const prev = Number(voucher.previous_balance) || 0;
-    if (prev !== 0) {
-      text(ctx, `${T.previous}: ${money(prev)}  |  ${T.overall}: ${money(voucher.remaining_balance)}`, POS.prev.x, POS.prev.y, { size: 28, bold: true, maxW: POS.prev.maxW, min: 24 });
+    const hasPay = (payments || []).length > 0;
+    const hasDetail = prev !== 0;
+    if (hasPay || hasDetail) {
+      // Room on the left: wipe the template's ရမည့်နေ့ + လက်မှတ် lines, then copy the လက်မှတ် artwork
+      // back unchanged, a little lower (same design and font, it is the template's own picture).
+      const drop = hasDetail && hasPay ? 52 : 36;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(70, 2100, 840, 200);
+      ctx.drawImage(tpl, 200, 2232, 560, 66, 200, 2232 + drop, 560, 66);
+      ctx.fillStyle = '#000000';
+    }
+    if (hasDetail) {
+      // How the ကျန်ငွေ box adds up, on two lines.
+      text(ctx, `${T.previous} ${money(prev)} + ${T.thisVoucher} ${money(total)}`, 80, 2132, { size: 32, bold: true, maxW: 830, min: 24 });
+      text(ctx, `- ${T.paid} ${money(paid)} = ${T.left} ${money(left)}`, 80, 2178, { size: 32, bold: true, maxW: 830, min: 24 });
+    }
+    if (hasPay) {
+      ctx.font = `700 38px ${FONT}`;
+      const lines = [];
+      paymentPieces(payments).forEach(({ head, pieces, one }) => {
+        let line = head;
+        pieces.forEach((pc, i) => {
+          const next = `${line}${i === 0 ? '  ' : ' + '}${pc}`;
+          if (!one && ctx.measureText(next).width > 820 && line !== head) { lines.push(line); line = pc; } else line = next;
+        });
+        lines.push(line);
+      });
+      const y0 = hasDetail ? 2228 : 2180;
+      const step = hasDetail ? 46 : 52;
+      lines.slice(-2).forEach((ln, i) => text(ctx, ln, 80, y0 + i * step, { size: hasDetail ? 36 : 38, bold: true, maxW: 820, min: 24 }));
     }
   }
 }
 
 // Returns { base64, blob, pages } of an exact A5 PDF (13 rows per page, totals on the last page).
-export async function buildReceiptPdf(voucher, customerName) {
+export async function buildReceiptPdf(voucher, customerName, payments = []) {
   const [{ jsPDF }, tpl] = await Promise.all([import('jspdf'), loadTemplate()]);
   const rows = receiptRows(voucher);
   const per = POS.rows.count;
@@ -131,7 +184,7 @@ export async function buildReceiptPdf(voucher, customerName) {
   const pdf = new jsPDF({ unit: 'mm', format: 'a5', orientation: 'portrait', compress: true });
   chunks.forEach((chunk, i) => {
     if (i > 0) pdf.addPage('a5', 'portrait');
-    drawPage(ctx, tpl, voucher, customerName, chunk, i === chunks.length - 1);
+    drawPage(ctx, tpl, voucher, customerName, chunk, i === chunks.length - 1, payments);
     pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 148, 210);
   });
   const dataUri = pdf.output('datauristring');
@@ -139,10 +192,10 @@ export async function buildReceiptPdf(voucher, customerName) {
 }
 
 // Android app exposes window.TKAndroid.sharePdf(base64, fileName); a browser just downloads.
-export async function printVoucher(voucher, customerName) {
+export async function printVoucher(voucher, customerName, payments = []) {
   const safe = String(voucher.voucher_number || 'voucher').replace(/[^\w.-]+/g, '_');
   const fileName = `TK-voucher-${safe}.pdf`;
-  const { base64, blob } = await buildReceiptPdf(voucher, customerName);
+  const { base64, blob } = await buildReceiptPdf(voucher, customerName, payments);
   if (window.TKAndroid && typeof window.TKAndroid.sharePdf === 'function') {
     window.TKAndroid.sharePdf(base64, fileName);
     return 'android';

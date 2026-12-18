@@ -17,7 +17,7 @@ const num = 'text-right tabular-nums whitespace-nowrap';
 const HistorySheet = ({
   rows, allRows, isAdmin, canEdit, paidLater = new Set(),
   onEditVoucher, onDeleteVoucher, onEditPayment, onDeletePayment,
-  onPrint, printingId,
+  onPrint, onPrintPayment, printingId,
 }) => {
   const { t } = useLanguage();
 
@@ -65,6 +65,16 @@ const HistorySheet = ({
                     {r.payment_method && <span className="inline-flex flex-wrap gap-1 mr-2 align-middle"><MethodTags row={r} /></span>}
                     {r.note && <span className="italic text-muted">"{r.note}"</span>}
                     {r.discount_amount > 0 && <span className="text-debt ml-2">{t('discount')} -{fmt(r.discount_amount)}</span>}
+                    {onPrintPayment && (
+                      <button
+                        type="button"
+                        disabled={printingId === `p${r.id}`}
+                        onClick={(e) => onPrintPayment(e, r)}
+                        className="ml-2 inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-accent text-on-accent text-[13px] font-semibold min-h-[40px] disabled:opacity-60 whitespace-nowrap align-middle"
+                      >
+                        <Printer size={16} /> {printingId === `p${r.id}` ? '...' : t('x3_reprint_short')}
+                      </button>
+                    )}
                   </td>
                   <td className={`${td} ${num} text-muted/50`}>-</td>
                   <td className={`${td} ${num} text-muted/50`}>-</td>

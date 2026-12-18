@@ -11,7 +11,9 @@ const COLORS = {
 // "One method | Split" switch. One method: shows whatever `single` renders (the page's own
 // method buttons). Split: an amount box per method with a "Rest" shortcut and a live
 // "left to assign" line. `total` is the amount being paid.
-const SplitPicker = ({ total, split, onSplitChange, parts, onParts, method, single }) => {
+// With `onTotal` the amount is worked out for you: every change of a method amount sets the paid
+// amount to their sum (no Rest buttons, nothing to add up by hand).
+const SplitPicker = ({ total, split, onSplitChange, parts, onParts, method, single, onTotal }) => {
   const { t } = useLanguage();
   const totalNum = parseFloat(total) || 0;
   const left = Math.round((totalNum - partsSum(parts)) * 100) / 100;
@@ -25,7 +27,11 @@ const SplitPicker = ({ total, split, onSplitChange, parts, onParts, method, sing
     }
   };
 
-  const setPart = (m, v) => onParts({ ...parts, [m]: v });
+  const setPart = (m, v) => {
+    const next = { ...parts, [m]: v };
+    onParts(next);
+    if (onTotal) { const sum = partsSum(next); onTotal(sum > 0 ? String(Math.round(sum * 100) / 100) : ''); }
+  };
   const rest = (m) => {
     const others = METHOD_IDS.filter((x) => x !== m).reduce((a, x) => a + (parseFloat(parts[x]) || 0), 0);
     setPart(m, String(Math.max(0, Math.round((totalNum - others) * 100) / 100)));
@@ -62,15 +68,22 @@ const SplitPicker = ({ total, split, onSplitChange, parts, onParts, method, sing
                 onChange={(e) => setPart(m, e.target.value)}
                 className="min-w-0 flex-1 p-2.5 bg-row border border-line rounded-lg outline-none focus:border-accent text-lg font-semibold text-ink text-right tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
               />
-              <button type="button" onClick={() => rest(m)} className="shrink-0 min-h-[44px] px-3 rounded-lg border border-line bg-row text-muted text-sm font-semibold leading-normal">
+              {!onTotal && <button type="button" onClick={() => rest(m)} className="shrink-0 min-h-[44px] px-3 rounded-lg border border-line bg-row text-muted text-sm font-semibold leading-normal">
                 {t('split_rest')}
-              </button>
+              </button>}
             </div>
           ))}
-          <div className={`flex items-center justify-between px-4 py-2.5 rounded-lg text-base font-semibold leading-normal ${balanced ? 'bg-ok-bg text-ok' : 'bg-debt-bg text-debt'}`}>
-            <span>{balanced ? t('split_done') : t('split_left')}</span>
-            {!balanced && <span className="tabular-nums">{left.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>}
-          </div>
+          {onTotal ? (
+            <div className="flex items-center justify-between px-4 py-2.5 rounded-lg text-base font-semibold leading-normal bg-ok-bg text-ok">
+              <span>{t('split_total_auto')}</span>
+              <span className="tabular-nums">{partsSum(parts).toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
+            </div>
+          ) : (
+            <div className={`flex items-center justify-between px-4 py-2.5 rounded-lg text-base font-semibold leading-normal ${balanced ? 'bg-ok-bg text-ok' : 'bg-debt-bg text-debt'}`}>
+              <span>{balanced ? t('split_done') : t('split_left')}</span>
+              {!balanced && <span className="tabular-nums">{left.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>}
+            </div>
+          )}
         </div>
       )}
     </div>
