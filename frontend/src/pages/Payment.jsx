@@ -27,6 +27,7 @@ const Payment = () => {
   const [parts, setParts] = useState(emptyParts());
   const [paymentDate, setPaymentDate] = useState(shopToday());
   const [loading, setLoading] = useState(false);
+  const [printAfter, setPrintAfter] = useState(false);
 
   useEffect(() => {
     if (!customer) {
@@ -78,6 +79,8 @@ const Payment = () => {
     setLoading(true);
 
     const clientId = generateUUID();
+    // With "print after saving" the History page opens and prints the receipt for this payment.
+    const goAfterSave = () => navigate(printAfter ? '/history' : '/', { state: { customer, ...(printAfter ? { printPaymentId: clientId } : {}) } });
     const now = new Date().toISOString();
     const paid = parseFloat(amount);
     const discount = parseFloat(discountAmount) || 0;
@@ -118,7 +121,7 @@ const Payment = () => {
 
         alert(t('payment_saved_successfully'));
         setLoading(false);
-        navigate('/', { state: { customer } });
+        goAfterSave();
         return;
       } catch (apiErr) {
         // Server returned a structured error — stop here
@@ -163,7 +166,7 @@ const Payment = () => {
 
       syncAll(); // attempt immediate sync — SyncStatus badge shows pending state
       setLoading(false);
-      navigate('/', { state: { customer } });
+      goAfterSave();
     } catch (offlineErr) {
       setLoading(false);
       alert(t('could_not_save') + offlineErr.message);
@@ -243,6 +246,7 @@ const Payment = () => {
                     className="w-full px-3 h-16 bg-ok-bg border border-transparent rounded-xl outline-none focus:border-ok focus:ring-1 focus:ring-ok text-3xl font-semibold text-ok text-center tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                     placeholder="0"
                     value={amount}
+                    readOnly={splitMode}
                     onKeyDown={(e) => e.key === '-' && e.preventDefault()}
                     onChange={(e) => setAmount(e.target.value)}
                   />
@@ -267,6 +271,7 @@ const Payment = () => {
                   <label className="text-sm font-medium text-muted">{t('payment_method')}</label>
                   <SplitPicker
                     total={amount}
+                    onTotal={setAmount}
                     split={splitMode}
                     onSplitChange={setSplitMode}
                     parts={parts}
@@ -293,6 +298,10 @@ const Payment = () => {
                     )}
                   />
                 </div>
+                <label className="flex items-center gap-3 px-5 py-4 border-t border-line cursor-pointer">
+                  <input type="checkbox" className="w-6 h-6 accent-[var(--color-accent)]" checked={printAfter} onChange={(e) => setPrintAfter(e.target.checked)} />
+                  <span className="text-base font-medium text-ink">{t('x5_print_after')}</span>
+                </label>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-line border-t border-line">
                   <div className="bg-row px-5 py-4 min-w-0">
                     <DropdownDatePicker

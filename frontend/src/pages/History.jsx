@@ -19,6 +19,7 @@ import { paidLaterIds } from '../utils/paidLater';
 import { emptyParts, splitsToParts, partsToSplits, splitError, primaryMethod } from '../utils/paymentSplits';
 import { voucherService, paymentService } from '../services/api';
 import { printVoucher } from '../utils/printReceipt';
+import { paymentsAfterVoucher, voucherForPayment, sameDayOrder } from '../utils/voucherPayments';
 import { useAuth } from '../hooks/useAuth';
 import { useLanguage } from '../context/LanguageContext';
 import db from '../lib/db';
@@ -46,13 +47,25 @@ const History = () => {
   const handlePrint = async (e, v) => {
     e.stopPropagation();
     setPrintingId(v.id);
-    try { await printVoucher(v, customer?.name || ''); }
+    try { await printVoucher(v, customer?.name || '', paymentsAfterVoucher(v, vouchers, payments)); }
     catch (err) { console.error('[print]', err); alert(t('x3_print_fail')); }
     finally { setPrintingId(null); }
   };
+  // A direct payment prints under the voucher before it: the voucher first, then the payments up to this one.
+  const printPaymentRow = async (p, vs = vouchers, ps = payments) => {
+    const v = voucherForPayment(p, vs, ps);
+    if (!v) { alert(t('x5_no_voucher')); return; }
+    setPrintingId(`p${p.id}`);
+    try { await printVoucher(v, customer?.name || '', paymentsAfterVoucher(v, vs, ps, p)); }
+    catch (err) { console.error('[print]', err); alert(t('x3_print_fail')); }
+    finally { setPrintingId(null); }
+  };
+  const handlePrintPayment = (e, p) => { e.stopPropagation(); printPaymentRow(p); };
   const { options, addOption } = usePlasticOptions();
   const customer = location.state?.customer || null;
   const openVoucherId = location.state?.openVoucherId ?? null;
+  const autoPrintPaymentId = location.state?.printPaymentId ?? null; // set by the Add Payment screen's "print after saving"
+  const autoPrinted = useRef(false);
 
   const [vouchers, setVouchers] = useState([]);
   const [payments, setPayments] = useState([]);
@@ -138,6 +151,17 @@ const History = () => {
       setLoading(false);
     }
   }, [customer, loadFromCache]);
+
+  useEffect(() => {
+    if (!autoPrintPaymentId || autoPrinted.current || loading) return;
+    const p = payments.find((x) => x.client_id === autoPrintPaymentId);
+    if (!p) return;
+    autoPrinted.current = true;
+    printPaymentRow(p);
+    // forget the request, so a page refresh does not print the receipt a second time
+    navigate(location.pathname, { replace: true, state: { customer } });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoPrintPaymentId, loading, payments, vouchers]);
 
   // Scroll the linked voucher into view once the list has loaded.
   useEffect(() => {
@@ -474,6 +498,7 @@ const History = () => {
   }).sort((a, b) => {
     const aDate = parseDateStr(a.type === 'voucher' ? a.voucher_date : a.payment_date);
     const bDate = parseDateStr(b.type === 'voucher' ? b.voucher_date : b.payment_date);
+    if (aDate === bDate) return sameDayOrder(a, b); // same day: each payment right after the voucher it follows, either sort direction
     return sortOrder === 'asc' ? aDate - bDate : bDate - aDate;
   });
 
@@ -564,6 +589,7 @@ const History = () => {
             onEditPayment={openEditPaymentModal}
             onDeletePayment={handleDeletePayment}
           onPrint={handlePrint}
+            onPrintPayment={handlePrintPayment}
             printingId={printingId}
             />
         ) : (
@@ -746,6 +772,16 @@ const History = () => {
                         </div>
                       </div>
                     </div>
+                    <div className="px-3 pb-3">
+                      <button
+                        type="button"
+                        disabled={printingId === `p${item.id}`}
+                        onClick={(e) => handlePrintPayment(e, item)}
+                        className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-accent text-on-accent text-lg font-black disabled:opacity-60"
+                      >
+                        <Printer size={22} /> {printingId === `p${item.id}` ? t('x3_print_wait') : t('x3_print')}
+                      </button>
+                    </div>
                     {isAdmin() && (
                       <div className="px-3 pb-3">
                         <RowActions
@@ -833,6 +869,7 @@ const History = () => {
                   step="any"
                   min="0"
                   value={editPaymentAmount}
+                  readOnly={editPmtSplit}
                   onChange={e => setEditPaymentAmount(e.target.value)}
                   className="w-full min-h-[48px] px-3 bg-row border border-line-strong rounded-lg font-bold text-lg leading-normal outline-none focus:border-ok"
                 />
@@ -855,7 +892,7 @@ const History = () => {
               <div className="space-y-4">
                 <div>
                   <label className="text-base font-black text-muted uppercase tracking-widest block mb-2">{t('payment_method') || 'Method'}</label>
-                  <SplitPicker total={editPaymentAmount} split={editPmtSplit} onSplitChange={setEditPmtSplit} parts={editPmtParts} onParts={setEditPmtParts} method={editPmtMethod}
+                  <SplitPicker total={editPaymentAmount} onTotal={setEditPaymentAmount} split={editPmtSplit} onSplitChange={setEditPmtSplit} parts={editPmtParts} onParts={setEditPmtParts} method={editPmtMethod}
                     single={<MethodPicker value={editPmtMethod} onChange={setEditPmtMethod} />} />
                 </div>
                 <DropdownDatePicker
@@ -1043,13 +1080,13 @@ const History = () => {
               <div className="grid grid-cols-1 gap-4">
                 <div>
                   <label className="text-base font-black text-muted uppercase tracking-widest block mb-1">{t('paid_amount') || 'Paid Amount'}</label>
-                  <input type="number" step="any" value={editPaidAmount} onChange={e => setEditPaidAmount(e.target.value)}
+                  <input type="number" step="any" value={editPaidAmount} readOnly={editSplit} onChange={e => setEditPaidAmount(e.target.value)}
                     placeholder="0"
                     className="w-full min-h-[48px] px-3 bg-row border border-line-strong rounded-lg font-bold text-lg leading-normal outline-none focus:border-accent" />
                 </div>
                 <div>
                   <label className="text-base font-black text-muted uppercase tracking-widest block mb-2">{t('payment_method') || 'Method'}</label>
-                  <SplitPicker total={editPaidAmount} split={editSplit} onSplitChange={setEditSplit} parts={editParts} onParts={setEditParts} method={editPaymentMethod}
+                  <SplitPicker total={editPaidAmount} onTotal={setEditPaidAmount} split={editSplit} onSplitChange={setEditSplit} parts={editParts} onParts={setEditParts} method={editPaymentMethod}
                     single={<MethodPicker value={editPaymentMethod} onChange={setEditPaymentMethod} />} />
                 </div>
               </div>
